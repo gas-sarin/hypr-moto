@@ -14,6 +14,6 @@ Base: https://github.com/LizzaM1net/hyprland-android
 - Escolher o descritor `/dmabuf` do buffer (nao o primeiro).
 
 ## Falta
-1. Compilar no GitHub Actions (arm64).
+1. Compilar no GitHub Actions (workflow `build`, ainda nao validado).
 2. Ajustar `launch.sh` para os nomes de servico deste aparelho.
 3. Chroot, toque, teclado virtual, internet e dotfiles.

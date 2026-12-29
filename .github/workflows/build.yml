@@ -1,0 +1,30 @@
+name: build
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/build.yml', 'preparar.sh', 'ci.sh', 'patches/**']
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar fontes
+        run: ./preparar.sh
+      - name: Cabecalhos do NDK
+        run: |
+          curl -fsSLo ndk.zip https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
+          unzip -q ndk.zip 'android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64/sysroot/*'
+          mv android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64/sysroot ndk-sysroot
+      - name: Imagem Arch Linux ARM
+        run: |
+          curl -fsSL http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz | docker import - alarm
+      - name: Compilar
+        run: |
+          docker run --rm --privileged -v "$PWD/build/base:/work" -v "$PWD/ndk-sysroot:/ndk-sysroot:ro" \
+            -v "$PWD/ci.sh:/ci.sh:ro" alarm /usr/bin/bash /ci.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pacotes
+          path: build/base/saida/
