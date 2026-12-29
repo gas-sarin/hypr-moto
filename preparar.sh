@@ -20,6 +20,10 @@ troca(P+'aquamarine/aquamarine-phone.patch', 'dup(h->data[0]);', 'dup([&]{ for (
 import hashlib
 troca(P+'aquamarine/PKGBUILD', '648ebdc957e2b9d3d6baa3281f8908fc4161e346a1276b3c857876afa4f111ca',
       hashlib.sha256(open(P+'aquamarine/aquamarine-phone.patch','rb').read()).hexdigest())
+# A bionic e o driver usam os primeiros espacos por thread do programa: reserva no Hyprland
+H=P+'hyprland/PKGBUILD'
+troca(H, '\tpatch -p1 < ../hyprland-phone.patch\n', '\tpatch -p1 < ../hyprland-phone.patch\n\tcat >> src/main.cpp <<"EOF"\n\nextern "C" { __attribute__((section(".tdata"), used)) __thread void* hypr_bionic_slots[16]; }\nEOF\n')
+troca(H, '\tmake release PREFIX=/usr\n', '\tmake release PREFIX=/usr\n\t[ "$(readelf -sW build/Hyprland | awk \'$8=="hypr_bionic_slots"{print $2; exit}\')" = 0000000000000000 ] || { echo "bloco da bionic fora do lugar"; return 1; }\n')
 # so o necessario para abrir o Hyprland
 m='build/base/rootfs/makepkg-inner.sh'
 s=open(m).read(); a=s.index('for p in hypr-udev-rules'); b=s.index('; do', a)
