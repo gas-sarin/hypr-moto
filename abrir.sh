@@ -66,6 +66,15 @@ fi
 [ -f /data/data/com.termux/files/home/src/hypr-moto/libreserva.so ] && install -m644 /data/data/com.termux/files/home/src/hypr-moto/libreserva.so $R/usr/lib/libreserva.so
 [ -f $R/usr/lib/libreserva.so ] || { echo "falta a libreserva.so"; exit 1; }
 
+# pacotes novos do GitHub (pasta ~/pk do Termux): instala so eles, sem tocar no resto
+P=/data/data/com.termux/files/home/pk
+if ls $P/*.pkg.tar.* >/dev/null 2>&1; then
+	cp $P/hyprland-[0-9]*.pkg.tar.* $P/ws-egl-[0-9]*.pkg.tar.* $R/root/
+	chroot $R /usr/bin/env -i PATH=/usr/bin /usr/bin/sh -c 'pacman -U -dd --noconfirm --disable-sandbox --overwrite "*" /root/hyprland-[0-9]*.pkg.tar.* /root/ws-egl-[0-9]*.pkg.tar.*' \
+		&& rm -rf $P || { echo "falhou instalar os pacotes novos"; exit 1; }
+	rm -f $R/root/*.pkg.tar.*
+fi
+
 # Traz dos dotfiles do Termux: teclado, fonte, tema do foot e wallpaper.
 H=/data/data/com.termux/files/home
 [ -f $H/kb/wvkbd-mobintl ] && install -m755 $H/kb/wvkbd-mobintl $R/usr/bin/wvkbd-mobintl

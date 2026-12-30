@@ -27,4 +27,4 @@ para os painéis do Noctalia v4 (Quickshell, licença MIT) servirem de base com 
 - `launch.sh` do projeto original não é usado
 
 ## GPU nos programas
-Mali sem importacao de dmabuf. Plano: android_wlegl (cliente: plataforma wayland original do libhybris no lugar do ws-egl; servidor: global android_wlegl no Hyprland) e recompilar o quickshell.
+Causa: descritor errado do buffer MediaTek (dmabuf funciona). Falta recompilar o quickshell para o Qt atual.

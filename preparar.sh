@@ -24,6 +24,23 @@ troca(P+'aquamarine/PKGBUILD', '648ebdc957e2b9d3d6baa3281f8908fc4161e346a1276b3c
 H=P+'hyprland/PKGBUILD'
 troca(H, '\tpatch -p1 < ../hyprland-phone.patch\n', '\tpatch -p1 < ../hyprland-phone.patch\n\tcat >> src/main.cpp <<"EOF"\n\nextern "C" { __attribute__((section(".tdata"), used)) __thread void* hypr_bionic_slots[16]; }\nEOF\n')
 troca(H, '\tmake release PREFIX=/usr\n', '\tmake release PREFIX=/usr\n\t[ "$(readelf -sW build/Hyprland | awk \'$8=="hypr_bionic_slots"{print $2; exit}\')" = 0000000000000000 ] || { echo "bloco da bionic fora do lugar"; return 1; }\n')
+# MediaTek, nos outros dois lugares: o teste de dmabuf do Hyprland e o envio do buffer pelos programas
+def fd(h):
+    return ('[&]{ for (int i = 0; i < '+h+'->numFds; i++) { char p[64], l[16] = {}; '
+            'snprintf(p, sizeof p, "/proc/self/fd/%d", '+h+'->data[i]); '
+            'if (readlink(p, l, sizeof l - 1) > 0 && !__builtin_strncmp(l, "/dmabuf", 7)) return '+h+'->data[i]; } '
+            'return '+h+'->data[0]; }()')
+antes = hashlib.sha256(open(P+'hyprland/hyprland-phone.patch','rb').read()).hexdigest()
+troca(H, '\tcat >> src/main.cpp <<"EOF"', '\tsed -i -e "1i #include <cstdio>" -e "1i #include <unistd.h>" src/render/OpenGL.cpp\n\tcat >> src/main.cpp <<"EOF"')
+troca(P+'hyprland/hyprland-phone.patch', 'EGL_DMA_BUF_PLANE0_FD_EXT,     handle->data[0],',
+      'EGL_DMA_BUF_PLANE0_FD_EXT,     ' + fd('handle') + ',')
+troca(P+'hyprland/PKGBUILD', antes, hashlib.sha256(open(P+'hyprland/hyprland-phone.patch','rb').read()).hexdigest())
+W='build/base/ws-egl/'
+C=W+'upstream/platforms/wayland/wayland_window_common.cpp'
+troca(C, 'zwp_linux_buffer_params_v1_add(params, handle->data[0], 0, 0,', 'zwp_linux_buffer_params_v1_add(params, ' + fd('handle') + ', 0, 0,')
+troca(C, '#include <hardware/gralloc.h>\n', '#include <hardware/gralloc.h>\n#include <cstdio>\n#include <unistd.h>\n')
+# buffer linear (sem compressao da Mali), como o aquamarine ja pede
+troca(W+'hypr/gralloc_ahb.cpp', 'desc.usage  = _gr_to_ahb_usage(usage);', 'desc.usage  = _gr_to_ahb_usage(usage) | AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN;')
 # so o necessario para abrir o Hyprland
 m='build/base/rootfs/makepkg-inner.sh'
 s=open(m).read(); a=s.index('for p in hypr-udev-rules'); b=s.index('; do', a)
