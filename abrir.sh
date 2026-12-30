@@ -1,0 +1,133 @@
+#!/system/bin/sh
+# Moto G06: abre o Hyprland por ate 10 min (volume menos sai, volume mais mostra/esconde o teclado) e devolve o Android.
+T=/data/local/tmp
+R=$T/rootfs
+LOG=$T/hypr.log
+
+if [ "$1" != dentro ]; then
+	echo $$ > /sys/fs/cgroup/cgroup.procs
+	exec unshare -m sh "$0" dentro
+fi
+
+# Os mounts precisam ficar so neste processo. Se nao ficarem, sai sem tocar em nada.
+mount -o rprivate none / 2>/dev/null || mount --make-rprivate /
+if awk '$5=="/"' /proc/self/mountinfo | grep -q 'shared:'; then
+	echo "mounts ainda compartilhados, abortando"; exit 1
+fi
+[ -x $R/usr/bin/Hyprland ] || { echo "chroot nao encontrado em $R"; exit 1; }
+
+for d in dev proc sys system vendor apex odm; do
+	[ -d /$d ] || continue
+	mkdir -p $R/$d && mount --rbind /$d $R/$d || { echo "falhou montar /$d"; exit 1; }
+done
+mkdir -p $R/dev/shm $R/run $R/tmp $R/root/.config/hypr
+mount -t tmpfs tmpfs $R/dev/shm
+mount -t tmpfs tmpfs $R/run
+
+# O udev do chroot muda dono e permissao dos dispositivos de entrada, e o Android
+# deixa de ler o toque. Por isso o chroot ganha uma COPIA de /dev/input.
+mount -t tmpfs -o mode=755 tmpfs $R/dev/input && cp -a /dev/input/. $R/dev/input/ || { echo "falhou copiar /dev/input"; exit 1; }
+[ -c $R/dev/input/event0 ] || { echo "copia de /dev/input vazia"; exit 1; }
+# Seguranca extra: guarda as permissoes originais e repoe no fim.
+stat -c '%a %u:%g %n' /dev/input/* > $T/input.antes
+chmod 700 $R/run
+chmod 1777 $R/tmp
+
+# Instala os pacotes que faltarem, com o Android ainda ligado.
+if [ ! -x $R/usr/bin/foot ] || [ ! -x $R/usr/bin/swaybg ]; then
+	rm -f $R/etc/resolv.conf
+	echo "nameserver 1.1.1.1" > $R/etc/resolv.conf
+	sed -i 's/^CheckSpace/#CheckSpace/' $R/etc/pacman.conf
+	timeout 600 chroot $R /usr/bin/env -i PATH=/usr/bin /usr/bin/pacman -Sy --noconfirm --needed --disable-sandbox foot ttf-dejavu swaybg
+	[ -x $R/usr/bin/swaybg ] || { echo "nao consegui instalar os pacotes"; exit 1; }
+fi
+
+# Traz dos dotfiles do Termux: teclado, fonte, tema do foot e wallpaper.
+H=/data/data/com.termux/files/home
+[ -f $H/kb/wvkbd-mobintl ] && install -m755 $H/kb/wvkbd-mobintl $R/usr/bin/wvkbd-mobintl
+[ -x $R/usr/bin/wvkbd-mobintl ] || { echo "falta o teclado em $H/kb/wvkbd-mobintl"; exit 1; }
+mkdir -p $R/usr/share/fonts/jetbrains $R/root/.config/foot $R/root/.cache/tx
+cp $H/.fonts/JetBrainsMono/*.ttf $R/usr/share/fonts/jetbrains/ 2>/dev/null || echo "AVISO: sem a JetBrainsMono"
+cp $H/.config/foot/foot.ini $R/root/.config/foot/foot.ini 2>/dev/null
+: > $R/root/.cache/tx/foot.ini
+cp $H/.cache/tx/foot.ini $R/root/.cache/tx/foot.ini 2>/dev/null
+rm -f $R/root/wallpaper
+cp $H/.config/wallpaper $R/root/wallpaper 2>/dev/null || echo "AVISO: sem wallpaper"
+
+# Cores do teclado: as mesmas do tema atual (como no tx-ctl).
+cor() {
+	c=$(sed -n "s/.*\"$1\" *: *\"#\([0-9a-fA-F]*\)\".*/\1/p" $H/.cache/tx/tema.json 2>/dev/null | head -1)
+	echo ${c:-$2}
+}
+base=$(cor base 1a1b26); text=$(cor text c0caf5); rose=$(cor rose 7aa2f7)
+iris=$(cor iris bb9af7); love=$(cor love f7768e); pine=$(cor pine 9d7cd8)
+
+cat > $R/root/inicio.sh <<EOF
+[ -f /root/wallpaper ] && swaybg -i /root/wallpaper -m fill &
+wvkbd-mobintl -H 590 -L 260 --fn "DejaVu Sans Bold 22" --corner-radius 0 -R 0 --no-popup \\
+	--bg $base --fg $base --fg-sp $base --press $iris --press-sp $love --swipe $pine \\
+	--text $text --text-sp $rose --text-press $base --text-press-sp $base \\
+	--text-swipe $base --text-swipe-sp $base &
+exec foot
+EOF
+
+cat > $R/root/.config/hypr/hyprland.lua <<'EOF'
+hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })
+hl.config({
+    debug = { enable_stdout_logs = true, disable_logs = false },
+    misc = { disable_hyprland_logo = true },
+    animations = { enabled = false },
+})
+hl.bind("XF86AudioLowerVolume", hl.dsp.exit())
+hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("pkill -RTMIN -x wvkbd-mobintl"))
+hl.on("hyprland.start", function()
+    hl.exec_cmd("sh /root/inicio.sh")
+end)
+EOF
+
+echo hypr > /sys/power/wake_lock
+for b in /sys/class/leds/lcd-backlight/brightness /sys/class/backlight/*/brightness; do
+	[ -r $b ] && B=$b && V=$(cat $b) && break
+done
+input keyevent KEYCODE_WAKEUP
+sleep 3
+
+# Se algo travar, reinicia o celular.
+(sleep 750; sync; reboot) &
+SEGURO=$!
+
+for s in zygote vendor.hwcomposer surfaceflinger; do setprop ctl.stop $s; sleep 2; done
+# O painel so acende quando o brilho MUDA: alterna entre dois valores no comeco.
+[ "${V:-0}" -ge 40 ] || V=150
+(for i in 1 2 3 4 5 6 7 8; do sleep 2; echo $((V - 10)) > $B; sleep 1; echo $V > $B; done) &
+
+# udev dentro do chroot: sem ele o libinput nao aceita o toque nem os botoes.
+chroot $R /usr/bin/env -i PATH=/usr/bin SYSTEMD_IN_CHROOT=0 /bin/sh -c \
+	'/usr/lib/systemd/systemd-udevd --daemon; sleep 1; udevadm trigger --action=add --subsystem-match=input; udevadm settle -t 10'
+
+timeout -k 5 600 chroot $R /usr/bin/env -i /bin/sh -c \
+	'. /etc/profile.d/hypr-session.sh; export LANG=C.UTF-8 HOME=/root; cd /root; exec /usr/bin/Hyprland --i-am-really-stupid' > $LOG 2>&1
+echo "saida do Hyprland: $? (0 = saiu pelo botao, 124 = tempo esgotado)"
+pkill -KILL -x Hyprland
+pkill -x systemd-udevd
+stat -c '%a %u:%g %n' /dev/input/* > $T/input.depois
+if cmp -s $T/input.antes $T/input.depois; then
+	echo "entrada: permissoes intactas"
+else
+	echo "entrada: permissoes mudaram, repondo"
+	while read m o n; do chown $o $n; chmod $m $n; done < $T/input.antes
+fi
+
+for s in vendor.hwcomposer surfaceflinger zygote; do setprop ctl.start $s; sleep 2; done
+setprop ctl.restart netd
+setprop ctl.restart wificond
+sleep 40
+ok=1
+for s in vendor.hwcomposer surfaceflinger zygote; do
+	e=$(getprop init.svc.$s); echo "$s $e"
+	[ "$e" = running ] || ok=0
+done
+[ $ok = 1 ] || { sync; reboot; }
+kill $SEGURO
+echo hypr > /sys/power/wake_unlock
+echo fim
