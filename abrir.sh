@@ -34,13 +34,37 @@ chmod 700 $R/run
 chmod 1777 $R/tmp
 
 # Instala os pacotes que faltarem, com o Android ainda ligado.
-if [ ! -x $R/usr/bin/foot ] || [ ! -x $R/usr/bin/swaybg ]; then
+if [ ! -x $R/usr/bin/foot ] || [ ! -x $R/usr/bin/swaybg ] || [ ! -x $R/usr/bin/nmtui ] || [ ! -x $R/usr/bin/wpa_supplicant ] || [ ! -x $R/usr/bin/quickshell ] || [ ! -x $R/usr/bin/python3 ]; then
+	L=$R/var/lib/pacman/local
+	for p in $(ls $L | sed 's/-[^-]*-[^-]*$//' | sort | uniq -d); do
+		for d in $(ls -d $L/$p-* | sort -V | sed '$d'); do
+			[ "$(basename $d | sed 's/-[^-]*-[^-]*$//')" = "$p" ] && rm -rf "$d"
+		done
+	done
 	rm -f $R/etc/resolv.conf
 	echo "nameserver 1.1.1.1" > $R/etc/resolv.conf
 	sed -i 's/^CheckSpace/#CheckSpace/' $R/etc/pacman.conf
-	timeout 600 chroot $R /usr/bin/env -i PATH=/usr/bin /usr/bin/pacman -Sy --noconfirm --needed --disable-sandbox foot ttf-dejavu swaybg
-	[ -x $R/usr/bin/swaybg ] || { echo "nao consegui instalar os pacotes"; exit 1; }
+	timeout 600 chroot $R /usr/bin/env -i PATH=/usr/bin /usr/bin/pacman -Sy --noconfirm --needed --disable-sandbox foot ttf-dejavu swaybg networkmanager wpa_supplicant quickshell qt6-wayland qt6-multimedia qt6-svg python
+	[ -x $R/usr/bin/quickshell ] || { echo "nao consegui instalar os pacotes"; exit 1; }
 fi
+
+# NetworkManager cuida SO do Wi-Fi; dados moveis continuam com o Android.
+mkdir -p $R/etc/NetworkManager/conf.d $R/etc/udev/rules.d
+printf '[main]\nrc-manager=file\n[keyfile]\nunmanaged-devices=*,except:interface-name:wlan0\n' > $R/etc/NetworkManager/conf.d/hypr.conf
+# impede o udev do chroot de renomear interfaces de rede
+ln -sfn /dev/null $R/etc/udev/rules.d/80-net-setup-link.rules
+
+# quickshell recompilado no GitHub (pasta ~/qs do Termux)
+H=/data/data/com.termux/files/home
+if ls $H/qs/quickshell-*.pkg.tar.* >/dev/null 2>&1; then
+	cp $H/qs/quickshell-*.pkg.tar.* $R/root/
+	chroot $R /usr/bin/env -i PATH=/usr/bin /usr/bin/sh -c 'pacman -U --noconfirm --disable-sandbox /root/quickshell-*.pkg.tar.*' && rm -f $H/qs/quickshell-*
+	rm -f $R/root/quickshell-*.pkg.tar.*
+fi
+
+# reserva os espacos por thread que os drivers do Android usam (ver reserva.c)
+[ -f /data/data/com.termux/files/home/src/hypr-moto/libreserva.so ] && install -m644 /data/data/com.termux/files/home/src/hypr-moto/libreserva.so $R/usr/lib/libreserva.so
+[ -f $R/usr/lib/libreserva.so ] || { echo "falta a libreserva.so"; exit 1; }
 
 # Traz dos dotfiles do Termux: teclado, fonte, tema do foot e wallpaper.
 H=/data/data/com.termux/files/home
@@ -62,7 +86,30 @@ cor() {
 base=$(cor base 1a1b26); text=$(cor text c0caf5); rose=$(cor rose 7aa2f7)
 iris=$(cor iris bb9af7); love=$(cor love f7768e); pine=$(cor pine 9d7cd8)
 
+# Lornowo shell: copia o repositorio do Termux e instala dentro do chroot.
+if [ -d $H/src/lornowo-shell ]; then
+	rm -rf $R/root/src/lornowo-shell
+	mkdir -p $R/root/src $R/root/.cache/lornowo
+	cp -r $H/src/lornowo-shell $R/root/src/
+	chroot $R /usr/bin/env -i PATH=/usr/bin HOME=/root /usr/bin/bash /root/src/lornowo-shell/install.sh
+	cp $H/.cache/tx/tema.json $R/root/.cache/lornowo/tema.json 2>/dev/null
+else
+	echo "AVISO: sem $H/src/lornowo-shell"
+fi
+rm -f $R/root/qs.log
+
 cat > $R/root/inicio.sh <<EOF
+export PATH=/root/.local/bin:\$PATH
+export DBUS_SESSION_BUS_ADDRESS=\$(dbus-daemon --session --fork --print-address)
+(
+	QSG_INFO=1 quickshell -c lornowo > /root/qs.log 2>&1 &
+	sleep 10
+	# a janela de relatorio de crash tambem se chama quickshell: olha o log
+	grep -q "has crashed" /root/qs.log || exit
+	pkill -x quickshell
+	echo "=== caiu com a GPU, tentando pela CPU" >> /root/qs.log
+	QT_QUICK_BACKEND=software quickshell -c lornowo >> /root/qs.log 2>&1
+) &
 [ -f /root/wallpaper ] && swaybg -i /root/wallpaper -m fill &
 wvkbd-mobintl -H 590 -L 260 --fn "DejaVu Sans Bold 22" --corner-radius 0 -R 0 --no-popup \\
 	--bg $base --fg $base --fg-sp $base --press $iris --press-sp $love --swipe $pine \\
@@ -84,6 +131,8 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("sh /root/inicio.sh")
 end)
 EOF
+# os dots mandam, se existirem
+cp $H/src/dotfiles-arch/home/.config/hypr/hyprland.lua $R/root/.config/hypr/hyprland.lua 2>/dev/null
 
 echo hypr > /sys/power/wake_lock
 for b in /sys/class/leds/lcd-backlight/brightness /sys/class/backlight/*/brightness; do
@@ -103,13 +152,31 @@ for s in zygote vendor.hwcomposer surfaceflinger; do setprop ctl.stop $s; sleep 
 
 # udev dentro do chroot: sem ele o libinput nao aceita o toque nem os botoes.
 chroot $R /usr/bin/env -i PATH=/usr/bin SYSTEMD_IN_CHROOT=0 /bin/sh -c \
-	'/usr/lib/systemd/systemd-udevd --daemon; sleep 1; udevadm trigger --action=add --subsystem-match=input; udevadm settle -t 10'
+	'/usr/lib/systemd/systemd-udevd --daemon; sleep 1; udevadm trigger --action=add --subsystem-match=input --subsystem-match=net --subsystem-match=rfkill; udevadm settle -t 10'
+
+# Rede: as regras do Android terminam em "unreachable"; consulta a tabela principal antes.
+ip rule add pref 9000 lookup main
+ip -6 rule add pref 9000 lookup main
+ip addr flush dev wlan0
+ip link set wlan0 down
+ip link set wlan0 up || { echo 1 > /dev/wmtWifi; sleep 2; ip link set wlan0 up; }
+echo "wlan0: $(ip -br link show wlan0)"
+chroot $R /usr/bin/env -i PATH=/usr/bin /bin/sh -c \
+	'mkdir -p /run/dbus; dbus-uuidgen --ensure=/etc/machine-id; dbus-daemon --system --fork; wpa_supplicant -u -B -f /root/wpa.log; NetworkManager; sleep 3; nmcli -t device status'
 
 timeout -k 5 600 chroot $R /usr/bin/env -i /bin/sh -c \
-	'. /etc/profile.d/hypr-session.sh; export LANG=C.UTF-8 HOME=/root; cd /root; exec /usr/bin/Hyprland --i-am-really-stupid' > $LOG 2>&1
+	'. /etc/profile.d/hypr-session.sh; export LANG=C.UTF-8 HOME=/root LD_PRELOAD=/usr/lib/libreserva.so; cd /root; exec /usr/bin/Hyprland --i-am-really-stupid' > $LOG 2>&1
 echo "saida do Hyprland: $? (0 = saiu pelo botao, 124 = tempo esgotado)"
 pkill -KILL -x Hyprland
 pkill -x systemd-udevd
+pkill -x NetworkManager
+pkill -x wpa_supplicant
+pkill -x dbus-daemon
+ip addr flush dev wlan0
+ip link set wlan0 down
+while ip rule del pref 9000 2>/dev/null; do :; done
+while ip -6 rule del pref 9000 2>/dev/null; do :; done
+while ip rule del pref 9500 2>/dev/null; do :; done
 stat -c '%a %u:%g %n' /dev/input/* > $T/input.depois
 if cmp -s $T/input.antes $T/input.depois; then
 	echo "entrada: permissoes intactas"
