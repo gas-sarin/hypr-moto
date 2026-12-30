@@ -1,0 +1,25 @@
+name: teclado
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/teclado.yml']
+jobs:
+  wvkbd:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - name: Dependencias
+        run: sudo apt-get update && sudo apt-get install -y libwayland-dev wayland-protocols libcairo2-dev libpango1.0-dev libxkbcommon-dev pkg-config
+      - name: Compilar o wvkbd com o patch dos dotfiles
+        run: |
+          git clone -q https://github.com/gas-sarin/dotfiles-termux dot
+          git clone -q https://github.com/jjsullivan5196/wvkbd
+          cd wvkbd
+          git checkout -q a7a1d7fd0af0a0bb0bb5e193eb849078ad9095a6
+          git apply ../dot/wvkbd/tx.patch
+          make LAYOUT=mobintl wvkbd-mobintl
+          strip wvkbd-mobintl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: teclado
+          path: wvkbd/wvkbd-mobintl
