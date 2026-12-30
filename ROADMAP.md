@@ -25,3 +25,6 @@ para os painéis do Noctalia v4 (Quickshell, licença MIT) servirem de base com 
 - Hyprland dá segfault ao sair (139)
 - Notificações de aviso do Hyprland na abertura
 - `launch.sh` do projeto original não é usado
+
+## GPU nos programas
+Mali sem importacao de dmabuf. Plano: android_wlegl (cliente: plataforma wayland original do libhybris no lugar do ws-egl; servidor: global android_wlegl no Hyprland) e recompilar o quickshell.
