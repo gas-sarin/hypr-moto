@@ -1,0 +1,36 @@
+name: quickshell
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/quickshell.yml']
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - name: Imagem Arch Linux ARM
+        run: curl -fsSL http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz | docker import - alarm
+      - name: Recompilar o quickshell contra o Qt atual
+        run: |
+          mkdir saida
+          cat > build.sh <<'S'
+          set -euo pipefail
+          sed -i 's/^\[options\]/[options]\nDisableSandboxFilesystem\nDisableSandboxSyscalls/; s/^CheckSpace/#CheckSpace/' /etc/pacman.conf
+          pacman-key --init && pacman-key --populate archlinuxarm
+          pacman -Syu --noconfirm --ignore 'linux*'
+          pacman -S --noconfirm --needed base-devel git
+          git clone -q https://gitlab.archlinux.org/archlinux/packaging/packages/quickshell.git /tmp/qs
+          cd /tmp/qs
+          sed -i -E 's/^pkgrel=([0-9]+).*/pkgrel=\1.1/' PKGBUILD
+          echo 'options+=(!debug)' >> PKGBUILD
+          deps=$(bash -c 'source ./PKGBUILD; echo ${depends[@]} ${makedepends[@]}')
+          pacman -S --noconfirm --needed --asdeps $deps
+          useradd -m builder && chown -R builder /tmp/qs
+          su builder -c 'cd /tmp/qs && makepkg -d -A --skippgpcheck'
+          cp /tmp/qs/*.pkg.tar.* /saida/
+          S
+          docker run --rm --privileged -v "$PWD/build.sh:/build.sh:ro" -v "$PWD/saida:/saida" alarm /usr/bin/bash /build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quickshell
+          path: saida/
