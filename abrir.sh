@@ -122,7 +122,7 @@ W=$(cat $R/root/.config/lornowo/wall-v 2>/dev/null)
 [ -n "$W" ] && [ -f "$R$W" ] || W=/root/wallpaper
 [ -f "$R$W" ] && echo "$W" > $R/root/.cache/lornowo/wallpaper
 
-rm -f $R/tmp/lornowo-trancado $R/tmp/lornowo-fim $R/tmp/lornowo-longo $R/tmp/gov-*
+rm -f $R/tmp/lornowo-modo $R/tmp/brilho-modo $R/tmp/lornowo-trancado $R/tmp/lornowo-fim $R/tmp/lornowo-longo $R/tmp/gov-*
 
 cat > $R/root/inicio.sh <<EOF
 export PATH=/root/.local/bin:\$PATH
@@ -214,7 +214,7 @@ pkill -KILL -x Hyprland
 pkill -x systemd-udevd
 pkill -f bin/gestos3
 # desfaz a economia da tela apagada, caso tenha ficado ligada
-for c in 6 7; do echo 1 > /sys/devices/system/cpu/cpu$c/online; done 2>/dev/null
+for c in 4 5 6 7; do echo 1 > /sys/devices/system/cpu/cpu$c/online; done 2>/dev/null
 for f in $R/tmp/gov-*; do [ -s "$f" ] && cat "$f" > /sys/devices/system/cpu/cpufreq/${f##*/gov-}/scaling_governor; done 2>/dev/null
 pkill -x pulseaudio
 som 'FSAMP Switch' Off
