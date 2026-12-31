@@ -50,7 +50,7 @@ fi
 
 # NetworkManager cuida SO do Wi-Fi; dados moveis continuam com o Android.
 mkdir -p $R/etc/NetworkManager/conf.d $R/etc/udev/rules.d
-printf '[main]\nrc-manager=file\n[keyfile]\nunmanaged-devices=*,except:interface-name:wlan0\n' > $R/etc/NetworkManager/conf.d/hypr.conf
+printf '[main]\nrc-manager=file\n[keyfile]\nunmanaged-devices=*,except:interface-name:wlan0\n[global-dns-domain-*]\nservers=1.1.1.1,8.8.8.8\n' > $R/etc/NetworkManager/conf.d/hypr.conf
 # impede o udev do chroot de renomear interfaces de rede
 ln -sfn /dev/null $R/etc/udev/rules.d/80-net-setup-link.rules
 

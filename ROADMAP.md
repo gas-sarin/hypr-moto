@@ -31,3 +31,6 @@ Causa: descritor errado do buffer MediaTek (dmabuf funciona). Falta recompilar o
 
 ## Marco
 Barra do Lornowo na GPU (Quickshell). Exigiu: fd certo do dmabuf MediaTek, libreserva.so (TLS e regra do Qt para OpenGL ES).
+
+## Decisao de interface
+So o modo de abas com cards. Remover o codigo dos paineis deslizantes na limpeza final.
