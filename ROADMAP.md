@@ -28,3 +28,6 @@ para os painéis do Noctalia v4 (Quickshell, licença MIT) servirem de base com 
 
 ## GPU nos programas
 Causa: descritor errado do buffer MediaTek (dmabuf funciona). Falta recompilar o quickshell para o Qt atual.
+
+## Marco
+Barra do Lornowo na GPU (Quickshell). Exigiu: fd certo do dmabuf MediaTek, libreserva.so (TLS e regra do Qt para OpenGL ES).
