@@ -34,7 +34,7 @@ chmod 700 $R/run
 chmod 1777 $R/tmp
 
 # Instala os pacotes que faltarem, com o Android ainda ligado.
-if [ ! -x $R/usr/bin/foot ] || [ ! -x $R/usr/bin/swaybg ] || [ ! -x $R/usr/bin/nmtui ] || [ ! -x $R/usr/bin/wpa_supplicant ] || [ ! -x $R/usr/bin/quickshell ] || [ ! -x $R/usr/bin/python3 ]; then
+if [ ! -x $R/usr/bin/foot ] || [ ! -x $R/usr/bin/swaybg ] || [ ! -x $R/usr/bin/nmtui ] || [ ! -x $R/usr/bin/wpa_supplicant ] || [ ! -x $R/usr/bin/quickshell ] || [ ! -x $R/usr/bin/python3 ] || [ ! -x $R/usr/bin/pactl ]; then
 	L=$R/var/lib/pacman/local
 	for p in $(ls $L | sed 's/-[^-]*-[^-]*$//' | sort | uniq -d); do
 		for d in $(ls -d $L/$p-* | sort -V | sed '$d'); do
@@ -44,7 +44,7 @@ if [ ! -x $R/usr/bin/foot ] || [ ! -x $R/usr/bin/swaybg ] || [ ! -x $R/usr/bin/n
 	rm -f $R/etc/resolv.conf
 	echo "nameserver 1.1.1.1" > $R/etc/resolv.conf
 	sed -i 's/^CheckSpace/#CheckSpace/' $R/etc/pacman.conf
-	timeout 600 chroot $R /usr/bin/env -i PATH=/usr/bin /usr/bin/pacman -Sy --noconfirm --needed --disable-sandbox foot ttf-dejavu swaybg networkmanager wpa_supplicant quickshell qt6-wayland qt6-multimedia qt6-svg python
+	timeout 600 chroot $R /usr/bin/env -i PATH=/usr/bin /usr/bin/pacman -Sy --noconfirm --needed --disable-sandbox foot ttf-dejavu swaybg networkmanager wpa_supplicant quickshell qt6-wayland qt6-multimedia qt6-svg python libpulse
 	[ -x $R/usr/bin/quickshell ] || { echo "nao consegui instalar os pacotes"; exit 1; }
 fi
 
@@ -177,14 +177,25 @@ echo "wlan0: $(ip -br link show wlan0)"
 chroot $R /usr/bin/env -i PATH=/usr/bin /bin/sh -c \
 	'mkdir -p /run/dbus; dbus-uuidgen --ensure=/etc/machine-id; dbus-daemon --system --fork; wpa_supplicant -u -B -f /root/wpa.log; NetworkManager; sleep 3; nmcli -t device status'
 
+# Som: o PulseAudio do Termux fala com o audio do Android, que continua vivo.
+TX=/data/data/com.termux/files/usr
+if [ -x $TX/bin/pulseaudio ]; then
+	pkill -x pulseaudio; sleep 1
+	mkdir -p $T/pa
+	HOME=$T/pa TMPDIR=$T/pa XDG_RUNTIME_DIR=$T/pa PREFIX=$TX LD_LIBRARY_PATH=$TX/lib $TX/bin/pulseaudio -n -F /dev/null \
+		--exit-idle-time=-1 --use-pid-file=false -L module-sles-sink \
+		-L "module-native-protocol-tcp listen=127.0.0.1 auth-anonymous=1" -vv > $T/pa.log 2>&1 &
+fi
+
 chroot $R /usr/bin/env -i /bin/sh -c \
-	'. /etc/profile.d/hypr-session.sh; export LANG=C.UTF-8 HOME=/root LD_PRELOAD=/usr/lib/libreserva.so; cd /root; exec /usr/bin/Hyprland --i-am-really-stupid' > $LOG 2>&1
+	'. /etc/profile.d/hypr-session.sh; export LANG=C.UTF-8 HOME=/root PATH=/root/.local/bin:/usr/bin PULSE_SERVER=tcp:127.0.0.1:4713 LD_PRELOAD=/usr/lib/libreserva.so; cd /root; exec /usr/bin/Hyprland --i-am-really-stupid' > $LOG 2>&1
 echo "saida do Hyprland: $?"
 # Se a volta para o Android travar, reinicia o celular.
 (sleep 200; sync; reboot) &
 SEGURO=$!
 pkill -KILL -x Hyprland
 pkill -x systemd-udevd
+pkill -x pulseaudio
 pkill -x NetworkManager
 pkill -x wpa_supplicant
 pkill -x dbus-daemon
