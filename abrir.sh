@@ -107,6 +107,13 @@ else
 fi
 rm -f $R/root/qs.log
 
+# fuso horario do Android (o chroot nasce em UTC)
+TZA=$(getprop persist.sys.timezone)
+[ -n "$TZA" ] && [ -f $R/usr/share/zoneinfo/$TZA ] && ln -sfn /usr/share/zoneinfo/$TZA $R/etc/localtime
+# a barra desenha o proprio fundo e le o caminho deste arquivo
+mkdir -p $R/root/.cache/lornowo
+[ -f $R/root/wallpaper ] && echo /root/wallpaper > $R/root/.cache/lornowo/wallpaper
+
 cat > $R/root/inicio.sh <<EOF
 export PATH=/root/.local/bin:\$PATH
 export DBUS_SESSION_BUS_ADDRESS=\$(dbus-daemon --session --fork --print-address)
