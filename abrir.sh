@@ -34,7 +34,7 @@ chmod 700 $R/run
 chmod 1777 $R/tmp
 
 # Instala os pacotes que faltarem, com o Android ainda ligado.
-if [ ! -x $R/usr/bin/foot ] || [ ! -x $R/usr/bin/swaybg ] || [ ! -x $R/usr/bin/nmtui ] || [ ! -x $R/usr/bin/wpa_supplicant ] || [ ! -x $R/usr/bin/quickshell ] || [ ! -x $R/usr/bin/python3 ] || [ ! -x $R/usr/bin/pactl ]; then
+if [ ! -x $R/usr/bin/foot ] || [ ! -x $R/usr/bin/swaybg ] || [ ! -x $R/usr/bin/nmtui ] || [ ! -x $R/usr/bin/wpa_supplicant ] || [ ! -x $R/usr/bin/quickshell ] || [ ! -x $R/usr/bin/python3 ] || [ ! -x $R/usr/bin/pactl ] || [ ! -x $R/usr/bin/ffmpeg ] || [ ! -x $R/usr/bin/pulseaudio ] || [ ! -x $R/usr/bin/amixer ]; then
 	L=$R/var/lib/pacman/local
 	for p in $(ls $L | sed 's/-[^-]*-[^-]*$//' | sort | uniq -d); do
 		for d in $(ls -d $L/$p-* | sort -V | sed '$d'); do
@@ -44,7 +44,7 @@ if [ ! -x $R/usr/bin/foot ] || [ ! -x $R/usr/bin/swaybg ] || [ ! -x $R/usr/bin/n
 	rm -f $R/etc/resolv.conf
 	echo "nameserver 1.1.1.1" > $R/etc/resolv.conf
 	sed -i 's/^CheckSpace/#CheckSpace/' $R/etc/pacman.conf
-	timeout 600 chroot $R /usr/bin/env -i PATH=/usr/bin /usr/bin/pacman -Sy --noconfirm --needed --disable-sandbox foot ttf-dejavu swaybg networkmanager wpa_supplicant quickshell qt6-wayland qt6-multimedia qt6-svg python libpulse
+	timeout 600 chroot $R /usr/bin/env -i PATH=/usr/bin /usr/bin/pacman -Sy --noconfirm --needed --disable-sandbox foot ttf-dejavu swaybg networkmanager wpa_supplicant quickshell qt6-wayland qt6-multimedia qt6-svg python libpulse ffmpeg pulseaudio alsa-utils
 	[ -x $R/usr/bin/quickshell ] || { echo "nao consegui instalar os pacotes"; exit 1; }
 fi
 
@@ -112,15 +112,17 @@ TZA=$(getprop persist.sys.timezone)
 [ -n "$TZA" ] && [ -f $R/usr/share/zoneinfo/$TZA ] && ln -sfn /usr/share/zoneinfo/$TZA $R/etc/localtime
 # a barra desenha o proprio fundo e le o caminho deste arquivo
 mkdir -p $R/root/.cache/lornowo
+mkdir -p $R/root/Downloads $R/root/Documentos $R/root/Imagens $R/root/Músicas $R/root/Vídeos
 for d in wallpapers-v wallpapers-h; do
-	[ -d $H/.config/$d ] && { mkdir -p $R/root/.config/$d; cp -u $H/.config/$d/* $R/root/.config/$d/ 2>/dev/null; }
+	mkdir -p $R/root/wallpapers/$d
+	for o in $H/.config/$d $H/wallpapers/$d; do [ -d $o ] && cp -u $o/* $R/root/wallpapers/$d/ 2>/dev/null; done
 done
 # a escolha feita na barra vale mais que o wallpaper do Termux
 W=$(cat $R/root/.config/lornowo/wall-v 2>/dev/null)
 [ -n "$W" ] && [ -f "$R$W" ] || W=/root/wallpaper
 [ -f "$R$W" ] && echo "$W" > $R/root/.cache/lornowo/wallpaper
 
-rm -f $R/tmp/lornowo-trancado $R/tmp/gov-*
+rm -f $R/tmp/lornowo-trancado $R/tmp/lornowo-fim $R/tmp/lornowo-longo $R/tmp/gov-*
 
 cat > $R/root/inicio.sh <<EOF
 export PATH=/root/.local/bin:\$PATH
@@ -140,6 +142,9 @@ wvkbd-mobintl -H 590 -L 260 --fn "DejaVu Sans Bold 22" --corner-radius 0 -R 0 --
 	--text $text --text-sp $rose --text-press $base --text-press-sp $base \\
 	--text-swipe $base --text-swipe-sp $base &
 gestos3 > /root/gestos.log 2>&1 &
+pulseaudio -n --daemonize=no --exit-idle-time=-1 --use-pid-file=false --log-target=stderr \\
+	-L "module-alsa-sink device=hw:0,0 sink_name=alto_falante tsched=0 mmap=0 ignore_dB=1 rate=48000 format=s16le channels=2" \\
+	-L module-native-protocol-unix -L module-suspend-on-idle > /root/pa.log 2>&1 &
 exec foot
 EOF
 
@@ -186,18 +191,21 @@ echo "wlan0: $(ip -br link show wlan0)"
 chroot $R /usr/bin/env -i PATH=/usr/bin /bin/sh -c \
 	'mkdir -p /run/dbus; dbus-uuidgen --ensure=/etc/machine-id; dbus-daemon --system --fork; wpa_supplicant -u -B -f /root/wpa.log; NetworkManager; sleep 3; nmcli -t device status'
 
-# Som: o PulseAudio do Termux fala com o audio do Android, que continua vivo.
-TX=/data/data/com.termux/files/usr
-if [ -x $TX/bin/pulseaudio ]; then
-	pkill -x pulseaudio; sleep 1
-	mkdir -p $T/pa
-	HOME=$T/pa TMPDIR=$T/pa XDG_RUNTIME_DIR=$T/pa PREFIX=$TX LD_LIBRARY_PATH=$TX/lib $TX/bin/pulseaudio -n -F /dev/null \
-		--exit-idle-time=-1 --use-pid-file=false -L module-sles-sink \
-		-L "module-native-protocol-tcp listen=127.0.0.1 auth-anonymous=1" -vv > $T/pa.log 2>&1 &
-fi
+# Som direto no chip (ALSA): o audio do Android para e devolve no fim.
+SVC=$(getprop | sed -n 's/^\[init\.svc\.\([^]]*audio[^]]*\)\]: \[running\]$/\1/p')
+for x in $SVC; do setprop ctl.stop $x; done
+sleep 2
+som() { chroot $R /usr/bin/env -i PATH=/usr/bin /usr/bin/amixer -c0 -q cset name="$1" "$2" || echo "som: falhou $1"; }
+som 'ADDA_DL_CH1 DL1_CH1' 1
+som 'ADDA_DL_CH2 DL1_CH2' 1
+som 'DAC In Mux' 'Normal Path'
+som 'LOL Mux' 'Playback'
+som 'Ext_Speaker_Amp Switch' 1
+som 'FSAMP Scene' MUSIC
+som 'FSAMP Switch' On
 
 chroot $R /usr/bin/env -i /bin/sh -c \
-	'. /etc/profile.d/hypr-session.sh; export LANG=C.UTF-8 HOME=/root PATH=/root/.local/bin:/usr/bin PULSE_SERVER=tcp:127.0.0.1:4713 LD_PRELOAD=/usr/lib/libreserva.so; cd /root; exec /usr/bin/Hyprland --i-am-really-stupid' > $LOG 2>&1
+	'. /etc/profile.d/hypr-session.sh; export LANG=C.UTF-8 HOME=/root PATH=/root/.local/bin:/usr/bin LD_PRELOAD=/usr/lib/libreserva.so; cd /root; exec /usr/bin/Hyprland --i-am-really-stupid' > $LOG 2>&1
 echo "saida do Hyprland: $?"
 # Se a volta para o Android travar, reinicia o celular.
 (sleep 200; sync; reboot) &
@@ -209,6 +217,10 @@ pkill -f bin/gestos3
 for c in 6 7; do echo 1 > /sys/devices/system/cpu/cpu$c/online; done 2>/dev/null
 for f in $R/tmp/gov-*; do [ -s "$f" ] && cat "$f" > /sys/devices/system/cpu/cpufreq/${f##*/gov-}/scaling_governor; done 2>/dev/null
 pkill -x pulseaudio
+som 'FSAMP Switch' Off
+som 'Ext_Speaker_Amp Switch' 0
+som 'LOL Mux' 'Open'
+for x in $SVC; do setprop ctl.start $x; done
 pkill -x NetworkManager
 pkill -x wpa_supplicant
 pkill -x dbus-daemon
@@ -224,6 +236,12 @@ else
 	echo "entrada: permissoes mudaram, repondo"
 	while read m o n; do chown $o $n; chmod $m $n; done < $T/input.antes
 fi
+
+# pedido do menu de energia
+case $(cat $R/tmp/lornowo-fim 2>/dev/null) in
+	reiniciar) sync; reboot;;
+	desligar) sync; reboot -p;;
+esac
 
 for s in vendor.hwcomposer surfaceflinger zygote; do setprop ctl.start $s; sleep 2; done
 setprop ctl.restart netd
