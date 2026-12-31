@@ -120,6 +120,8 @@ W=$(cat $R/root/.config/lornowo/wall-v 2>/dev/null)
 [ -n "$W" ] && [ -f "$R$W" ] || W=/root/wallpaper
 [ -f "$R$W" ] && echo "$W" > $R/root/.cache/lornowo/wallpaper
 
+rm -f $R/tmp/lornowo-trancado $R/tmp/gov-*
+
 cat > $R/root/inicio.sh <<EOF
 export PATH=/root/.local/bin:\$PATH
 export DBUS_SESSION_BUS_ADDRESS=\$(dbus-daemon --session --fork --print-address)
@@ -137,6 +139,7 @@ wvkbd-mobintl -H 590 -L 260 --fn "DejaVu Sans Bold 22" --corner-radius 0 -R 0 --
 	--bg $base --fg $base --fg-sp $base --press $iris --press-sp $love --swipe $pine \\
 	--text $text --text-sp $rose --text-press $base --text-press-sp $base \\
 	--text-swipe $base --text-swipe-sp $base &
+gestos3 > /root/gestos.log 2>&1 &
 exec foot
 EOF
 
@@ -201,6 +204,10 @@ echo "saida do Hyprland: $?"
 SEGURO=$!
 pkill -KILL -x Hyprland
 pkill -x systemd-udevd
+pkill -f bin/gestos3
+# desfaz a economia da tela apagada, caso tenha ficado ligada
+for c in 6 7; do echo 1 > /sys/devices/system/cpu/cpu$c/online; done 2>/dev/null
+for f in $R/tmp/gov-*; do [ -s "$f" ] && cat "$f" > /sys/devices/system/cpu/cpufreq/${f##*/gov-}/scaling_governor; done 2>/dev/null
 pkill -x pulseaudio
 pkill -x NetworkManager
 pkill -x wpa_supplicant
