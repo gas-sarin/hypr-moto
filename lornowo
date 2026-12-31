@@ -1,0 +1,3 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# Abre o Linux do Moto G06. Uso: lornowo  (ou o atalho do Termux:Widget)
+su -c "cp $HOME/src/hypr-moto/abrir.sh /data/local/tmp/abrir.sh && setsid sh /data/local/tmp/abrir.sh >/data/local/tmp/abrir.log 2>&1 &"

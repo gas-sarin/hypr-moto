@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# Moto G06: abre o Hyprland por ate 10 min (volume menos sai, volume mais mostra/esconde o teclado) e devolve o Android.
+# Moto G06: abre o Hyprland sem limite de tempo (segurar volume menos sai, volume mais mostra/esconde o teclado) e devolve o Android.
 T=/data/local/tmp
 R=$T/rootfs
 LOG=$T/hypr.log
@@ -141,7 +141,7 @@ hl.config({
     misc = { disable_hyprland_logo = true },
     animations = { enabled = false },
 })
-hl.bind("XF86AudioLowerVolume", hl.dsp.exit())
+hl.bind("XF86AudioLowerVolume", hl.dsp.exit(), { long_press = true })
 hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("pkill -RTMIN -x wvkbd-mobintl"))
 hl.on("hyprland.start", function()
     hl.exec_cmd("sh /root/inicio.sh")
@@ -157,9 +157,6 @@ done
 input keyevent KEYCODE_WAKEUP
 sleep 3
 
-# Se algo travar, reinicia o celular.
-(sleep 750; sync; reboot) &
-SEGURO=$!
 
 for s in zygote vendor.hwcomposer surfaceflinger; do setprop ctl.stop $s; sleep 2; done
 # O painel so acende quando o brilho MUDA: alterna entre dois valores no comeco.
@@ -180,9 +177,12 @@ echo "wlan0: $(ip -br link show wlan0)"
 chroot $R /usr/bin/env -i PATH=/usr/bin /bin/sh -c \
 	'mkdir -p /run/dbus; dbus-uuidgen --ensure=/etc/machine-id; dbus-daemon --system --fork; wpa_supplicant -u -B -f /root/wpa.log; NetworkManager; sleep 3; nmcli -t device status'
 
-timeout -k 5 600 chroot $R /usr/bin/env -i /bin/sh -c \
+chroot $R /usr/bin/env -i /bin/sh -c \
 	'. /etc/profile.d/hypr-session.sh; export LANG=C.UTF-8 HOME=/root LD_PRELOAD=/usr/lib/libreserva.so; cd /root; exec /usr/bin/Hyprland --i-am-really-stupid' > $LOG 2>&1
-echo "saida do Hyprland: $? (0 = saiu pelo botao, 124 = tempo esgotado)"
+echo "saida do Hyprland: $?"
+# Se a volta para o Android travar, reinicia o celular.
+(sleep 200; sync; reboot) &
+SEGURO=$!
 pkill -KILL -x Hyprland
 pkill -x systemd-udevd
 pkill -x NetworkManager
