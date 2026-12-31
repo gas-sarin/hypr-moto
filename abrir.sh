@@ -112,7 +112,13 @@ TZA=$(getprop persist.sys.timezone)
 [ -n "$TZA" ] && [ -f $R/usr/share/zoneinfo/$TZA ] && ln -sfn /usr/share/zoneinfo/$TZA $R/etc/localtime
 # a barra desenha o proprio fundo e le o caminho deste arquivo
 mkdir -p $R/root/.cache/lornowo
-[ -f $R/root/wallpaper ] && echo /root/wallpaper > $R/root/.cache/lornowo/wallpaper
+for d in wallpapers-v wallpapers-h; do
+	[ -d $H/.config/$d ] && { mkdir -p $R/root/.config/$d; cp -u $H/.config/$d/* $R/root/.config/$d/ 2>/dev/null; }
+done
+# a escolha feita na barra vale mais que o wallpaper do Termux
+W=$(cat $R/root/.config/lornowo/wall-v 2>/dev/null)
+[ -n "$W" ] && [ -f "$R$W" ] || W=/root/wallpaper
+[ -f "$R$W" ] && echo "$W" > $R/root/.cache/lornowo/wallpaper
 
 cat > $R/root/inicio.sh <<EOF
 export PATH=/root/.local/bin:\$PATH
