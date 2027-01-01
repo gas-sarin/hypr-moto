@@ -4,10 +4,18 @@ T=/data/local/tmp
 R=$T/rootfs
 LOG=$T/hypr.log
 
+# Uma sessao de cada vez: duas brigariam pela tela, pelo Wi-Fi e pelo som.
+PID=$T/lornowo.pid
 if [ "$1" != dentro ]; then
+	velho=$(cat $PID 2>/dev/null)
+	if [ -n "$velho" ] && grep -q abrir.sh /proc/$velho/cmdline 2>/dev/null; then
+		echo "o Linux ja esta aberto (processo $velho)"; exit 1
+	fi
 	echo $$ > /sys/fs/cgroup/cgroup.procs
 	exec unshare -m sh "$0" dentro
 fi
+
+echo $$ > $PID
 
 # Os mounts precisam ficar so neste processo. Se nao ficarem, sai sem tocar em nada.
 mount -o rprivate none / 2>/dev/null || mount --make-rprivate /
@@ -122,7 +130,7 @@ W=$(cat $R/root/.config/lornowo/wall-v 2>/dev/null)
 [ -n "$W" ] && [ -f "$R$W" ] || W=/root/wallpaper
 [ -f "$R$W" ] && echo "$W" > $R/root/.cache/lornowo/wallpaper
 
-rm -f $R/tmp/lornowo-modo $R/tmp/brilho-modo $R/tmp/lornowo-trancado $R/tmp/lornowo-fim $R/tmp/lornowo-longo $R/tmp/gov-*
+rm -f $R/tmp/lornowo-tela.log $R/tmp/lornowo-tela.ms $R/tmp/lornowo-modo $R/tmp/brilho-modo $R/tmp/lornowo-trancado $R/tmp/lornowo-fim $R/tmp/lornowo-longo $R/tmp/gov-*
 
 cat > $R/root/inicio.sh <<EOF
 export PATH=/root/.local/bin:\$PATH
