@@ -89,19 +89,12 @@ H=/data/data/com.termux/files/home
 [ -x $R/usr/bin/wvkbd-mobintl ] || { echo "falta o teclado em $H/kb/wvkbd-mobintl"; exit 1; }
 mkdir -p $R/usr/share/fonts/jetbrains $R/root/.config/foot $R/root/.cache/tx
 cp $H/.fonts/JetBrainsMono/*.ttf $R/usr/share/fonts/jetbrains/ 2>/dev/null || echo "AVISO: sem a JetBrainsMono"
-cp $H/.config/foot/foot.ini $R/root/.config/foot/foot.ini 2>/dev/null
-: > $R/root/.cache/tx/foot.ini
-cp $H/.cache/tx/foot.ini $R/root/.cache/tx/foot.ini 2>/dev/null
+# foot vem dos dots; as cores quem escreve e o tema do Lornowo
+mkdir -p $R/root/.cache/lornowo
+cp $H/src/dotfiles-arch/home/.config/foot/foot.ini $R/root/.config/foot/foot.ini 2>/dev/null
+[ -f $R/root/.cache/lornowo/foot.ini ] || : > $R/root/.cache/lornowo/foot.ini
 rm -f $R/root/wallpaper
 cp $H/.config/wallpaper $R/root/wallpaper 2>/dev/null || echo "AVISO: sem wallpaper"
-
-# Cores do teclado: as mesmas do tema atual (como no tx-ctl).
-cor() {
-	c=$(sed -n "s/.*\"$1\" *: *\"#\([0-9a-fA-F]*\)\".*/\1/p" $H/.cache/tx/tema.json 2>/dev/null | head -1)
-	echo ${c:-$2}
-}
-base=$(cor base 1a1b26); text=$(cor text c0caf5); rose=$(cor rose 7aa2f7)
-iris=$(cor iris bb9af7); love=$(cor love f7768e); pine=$(cor pine 9d7cd8)
 
 # Lornowo shell: copia o repositorio do Termux e instala dentro do chroot.
 if [ -d $H/src/lornowo-shell ]; then
@@ -109,7 +102,7 @@ if [ -d $H/src/lornowo-shell ]; then
 	mkdir -p $R/root/src $R/root/.cache/lornowo
 	cp -r $H/src/lornowo-shell $R/root/src/
 	chroot $R /usr/bin/env -i PATH=/usr/bin HOME=/root /usr/bin/bash /root/src/lornowo-shell/install.sh
-	cp $H/.cache/tx/tema.json $R/root/.cache/lornowo/tema.json 2>/dev/null
+	[ -f $R/root/.cache/lornowo/tema.json ] || cp $H/.cache/tx/tema.json $R/root/.cache/lornowo/tema.json 2>/dev/null
 else
 	echo "AVISO: sem $H/src/lornowo-shell"
 fi
@@ -145,10 +138,8 @@ export DBUS_SESSION_BUS_ADDRESS=\$(dbus-daemon --session --fork --print-address)
 	QT_QUICK_BACKEND=software quickshell -c lornowo >> /root/qs.log 2>&1
 ) &
 [ -f /root/wallpaper ] && swaybg -i /root/wallpaper -m fill &
-wvkbd-mobintl -H 590 -L 260 --fn "DejaVu Sans Bold 22" --corner-radius 0 -R 0 --no-popup \\
-	--bg $base --fg $base --fg-sp $base --press $iris --press-sp $love --swipe $pine \\
-	--text $text --text-sp $rose --text-press $base --text-press-sp $base \\
-	--text-swipe $base --text-swipe-sp $base &
+visual apply > /root/visual.log 2>&1 && hyprctl reload >> /root/visual.log 2>&1
+lornowoctl kbdreload
 gestos3 > /root/gestos.log 2>&1 &
 pulseaudio -n --daemonize=no --exit-idle-time=-1 --use-pid-file=false --log-target=stderr \\
 	-L "module-alsa-sink device=hw:0,0 sink_name=alto_falante tsched=0 mmap=0 ignore_dB=1 rate=48000 format=s16le channels=2" \\
